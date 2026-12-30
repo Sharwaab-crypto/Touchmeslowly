@@ -1264,6 +1264,8 @@
                     <sc-if value="{{ hasAdminQuery }}" hint-placeholder-val="{{ false }}"><button onclick="{{ onAdminQueryClear }}" title="Цэвэрлэх" style="position:absolute;right:6px;top:50%;transform:translateY(-50%);width:26px;height:26px;border-radius:50%;border:none;background:#F0EAE0;color:#57534E;cursor:pointer;font-size:12px">✕</button></sc-if>
                   </div>
                   <button onclick="{{ onToggleStockSort }}" title="Хамгийн бага үлдэгдэлтэйг эхэнд" style="{{ stockSortStyle }}">{{ stockSortLabel }}</button>
+                  <button onclick="{{ onClSync }}" title="CoreLink-ээс үлдэгдлийг дахин татаж тулгах" style="font-size:11.5px;font-weight:700;padding:7px 12px;border-radius:9999px;cursor:pointer;font-family:inherit;white-space:nowrap;border:1px solid #E7E2DA;background:#FFFFFF;color:#57534E">🔄 CoreLink тулгах</button>
+                  <button onclick="{{ onToggleClProblem }}" title="Зөвхөн CoreLink-тэй зөрүүтэй барааг харах" style="{{ clProblemStyle }}">{{ clProblemCount }}</button>
                   <span style="font-size:12px;color:#A8A29E;font-weight:600">{{ adminFoundCount }}</span>
                 </div>
                 <div style="background:#FFFFFF;border:1px solid #E7E2DA;border-radius:14px;overflow:hidden">
@@ -1275,7 +1277,7 @@
                       <div style="display:grid;grid-template-columns:2.4fr 1.1fr 1fr .7fr .8fr 1.5fr;gap:12px;align-items:center;padding:12px 18px;border-top:1px solid #F0EAE0">
                         <div style="display:flex;align-items:center;gap:12px;min-width:0">
                           <div style="width:44px;height:44px;border-radius:8px;overflow:hidden;flex-shrink:0;background:#EDE7DD"><img src="{{ p.image }}" alt="{{ p.name }}" loading="lazy" style="width:100%;height:100%;object-fit:cover"></div>
-                          <div style="min-width:0"><p style="margin:0;font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ p.name }}</p><sc-if value="{{ p.soldOutA }}" hint-placeholder-val="{{ false }}"><span style="display:inline-block;margin-top:3px;font-size:10px;font-weight:800;color:#B3261E;background:#FDECEC;border:1px solid #F5C6C6;padding:2px 8px;border-radius:9999px">Дууссан</span></sc-if><p style="margin:2px 0 0;font-size:11px;color:#A8A29E">{{ p.vendor }}</p><sc-if value="{{ p.hasCodeLine }}" hint-placeholder-val="{{ false }}"><p style="margin:2px 0 0;font-size:10px;color:#B8AE9F;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ p.codeLine }}</p></sc-if></div>
+                          <div style="min-width:0"><p style="margin:0;font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ p.name }}</p><sc-if value="{{ p.soldOutA }}" hint-placeholder-val="{{ false }}"><span style="display:inline-block;margin-top:3px;font-size:10px;font-weight:800;color:#B3261E;background:#FDECEC;border:1px solid #F5C6C6;padding:2px 8px;border-radius:9999px">Дууссан</span></sc-if><p style="margin:2px 0 0;font-size:11px;color:#A8A29E">{{ p.vendor }}</p><sc-if value="{{ p.hasCodeLine }}" hint-placeholder-val="{{ false }}"><p style="margin:2px 0 0;font-size:10px;color:#B8AE9F;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ p.codeLine }}</p></sc-if><sc-if value="{{ p.hasClLine }}" hint-placeholder-val="{{ false }}"><p style="{{ p.clStyle }}">{{ p.clLine }}</p></sc-if></div>
                         </div>
                         <span style="font-size:12px;color:#57534E">{{ p.category }}</span>
                         <span style="font-size:13px;font-weight:600;text-align:right;font-variant-numeric:tabular-nums">{{ p.priceFmt }}</span>
@@ -1619,7 +1621,7 @@ class Component extends DCLogic {
     this.state = {
       query: "", activeCategory: "Бүгд", maxPrice: 3000000, sortBy: "featured",
       cart: [], cartOpen: false, favorites: [],
-      stage: "shop", form: { name: "", phone: "", address: "", city: "Улаанбаатар" }, payMethod: "QPay", lastOrderId: null, qpay: null, selectedArticle: null, infoPopup: null, visits: [], adminQuery: "", adminSortStock: false, coreLink: {}, mergeNotice: "",
+      stage: "shop", form: { name: "", phone: "", address: "", city: "Улаанбаатар" }, payMethod: "QPay", lastOrderId: null, qpay: null, selectedArticle: null, infoPopup: null, visits: [], adminQuery: "", adminSortStock: false, coreLink: {}, mergeNotice: "", clStock: {}, clOnlyProblem: false,
       statMode: "14",
       statDate: (() => { const d = new Date(), p = (n) => String(n).padStart(2, "0"); return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()); })(),
       statMonth: (() => { const d = new Date(), p = (n) => String(n).padStart(2, "0"); return d.getFullYear() + "-" + p(d.getMonth() + 1); })(),
@@ -1680,6 +1682,7 @@ class Component extends DCLogic {
         }
       } catch (err) {}
     }
+    this._clTimer = setInterval(() => this.syncCoreLink(), 180000);
     this._rowPause = (e) => {
       const sc = e.target && e.target.closest && e.target.closest(".tms-hscroll");
       if (sc) sc.dataset.pauseUntil = String(Date.now() + 4000);
@@ -1700,7 +1703,7 @@ class Component extends DCLogic {
     }, 28);
   }
   componentWillUnmount() {
-    clearInterval(this._timer); clearInterval(this._qpayTimer); clearInterval(this._rowTimer);
+    clearInterval(this._timer); clearInterval(this._qpayTimer); clearInterval(this._rowTimer); clearInterval(this._clTimer);
     document.removeEventListener("touchstart", this._rowPause);
     document.removeEventListener("wheel", this._rowPause);
   }
@@ -1733,25 +1736,40 @@ class Component extends DCLogic {
       this.setState({ dbLoading: false });
     }
   }
-  async syncCoreLink() {
+  async syncCoreLink(manual) {
     if (!DB.enabled || !window.CoreLink) return;
     try {
       const list = await window.CoreLink.loadProducts();
       const bySku = {};
       (list || []).forEach((c) => { if (c && c.sku) bySku[String(c.sku).trim().toUpperCase()] = c; });
-      let n = 0;
+      const info = {};
+      let okN = 0, noskuN = 0, missN = 0, blankN = 0;
       this.setState((s) => ({
         products: s.products.map((p) => {
           const key = (p.sku || "").trim().toUpperCase();
-          const c = key ? bySku[key] : null;
-          if (!c) return p;
-          n++;
-          const st = c.in_stock === false ? 0 : Number(c.stock);
-          return { ...p, stock: Number.isFinite(st) ? st : p.stock };
+          if (!key) { noskuN++; info[p.id] = { st: "nosku" }; return p; }
+          const c = bySku[key];
+          if (!c) { missN++; info[p.id] = { st: "missing" }; return p; }
+          const raw = c.stock;
+          const num = (raw === null || raw === undefined || raw === "") ? null : Number(raw);
+          let qty = Number.isFinite(num) ? num : null;
+          if (c.in_stock === false) qty = 0;
+          if (qty === null) { blankN++; info[p.id] = { st: "blank" }; return p; }
+          okN++;
+          info[p.id] = { st: "ok", qty: qty };
+          return { ...p, stock: qty };
         }),
+        clStock: info,
+        clSyncAt: Date.now(),
       }));
-      console.info("[CoreLink] Үлдэгдэл шинэчлэгдсэн бараа:", n);
-    } catch (err) { console.warn("[CoreLink] sync:", err); }
+      console.info("[CoreLink] Үлдэгдлийн тулгалт — шинэчлэгдсэн:", okN, "| SKU хоосон:", noskuN, "| CoreLink-д олдоогүй:", missN, "| тоо ирээгүй:", blankN);
+      if (manual) {
+        alert("CoreLink тулгалт дууслаа.\n\n✓ Шинэчлэгдсэн: " + okN + " бараа\n⚠ SKU бөглөөгүй: " + noskuN + "\n⚠ CoreLink-д SKU олдоогүй: " + missN + "\n⚠ CoreLink тоо өгөөгүй: " + blankN);
+      }
+    } catch (err) {
+      console.warn("[CoreLink] sync:", err);
+      if (manual) alert("CoreLink-ээс үлдэгдэл татахад алдаа гарлаа: " + ((err && err.message) || err));
+    }
   }
   sendToCoreLink(order, manual) {
     if (!window.CoreLink) {
@@ -2380,13 +2398,36 @@ class Component extends DCLogic {
     ];
     const statusColor = (st) => st === "Хүргэгдсэн" ? "#2E7D53" : st === "Бэлтгэгдэж буй" ? "#C77E00" : "#C61F2B";
     const aq = (s.adminQuery || "").trim().toLowerCase();
+    const clMap = s.clStock || {};
+    const clBad = (p) => {
+      const c = clMap[p.id];
+      if (!c) return false;
+      if (c.st !== "ok") return true;
+      return Number(p.stock || 0) !== Number(c.qty);
+    };
     const adminSrc = s.products
-      .filter((p) => !aq || [p.name, p.sku, p.internalCode, p.vendor].some((f2) => (f2 || "").toLowerCase().includes(aq)));
+      .filter((p) => !aq || [p.name, p.sku, p.internalCode, p.vendor].some((f2) => (f2 || "").toLowerCase().includes(aq)))
+      .filter((p) => !s.clOnlyProblem || clBad(p));
     const adminSorted = s.adminSortStock
       ? [...adminSrc].sort((a2, b2) => (Number(a2.stock) || 0) - (Number(b2.stock) || 0))
       : adminSrc;
     const adminProducts = adminSorted.map((p) => ({
       soldOutA: (Number(p.stock) || 0) <= 0,
+      clLine: (() => {
+        const c = clMap[p.id];
+        if (!c) return "";
+        if (c.st === "nosku") return "⚠ SKU хоосон — CoreLink-тэй холбогдохгүй";
+        if (c.st === "missing") return "⚠ CoreLink-д «" + (p.sku || "") + "» SKU олдсонгүй";
+        if (c.st === "blank") return "⚠ CoreLink үлдэгдлийн тоо өгөөгүй";
+        if (Number(p.stock || 0) !== Number(c.qty)) return "⚠ CoreLink: " + c.qty + " ≠ сайт: " + (p.stock || 0);
+        return "CoreLink ✓ " + c.qty;
+      })(),
+      hasClLine: !!clMap[p.id],
+      clStyle: (() => {
+        const c = clMap[p.id];
+        const bad = c && (c.st !== "ok" || Number(p.stock || 0) !== Number(c.qty));
+        return "margin:3px 0 0;font-size:10px;font-weight:700;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:" + (bad ? "#B3261E" : "#2E7D53");
+      })(),
       codeLine: [p.sku ? "SKU: " + p.sku : "", p.internalCode ? "Код: " + p.internalCode : ""].filter(Boolean).join(" · "),
       hasCodeLine: !!(p.sku || p.internalCode),
       id: p.id, name: p.name, category: p.category, vendor: p.vendor, image: p.image,
@@ -2568,6 +2609,13 @@ class Component extends DCLogic {
       onAdminQueryClear: () => this.setState({ adminQuery: "" }),
       hasAdminQuery: !!(s.adminQuery || "").trim(),
       onToggleStockSort: () => this.setState((s2) => ({ adminSortStock: !s2.adminSortStock })),
+      onClSync: () => this.syncCoreLink(true),
+      onToggleClProblem: () => this.setState((s2) => ({ clOnlyProblem: !s2.clOnlyProblem })),
+      clProblemCount: (() => {
+        const n = s.products.filter((p) => clBad(p)).length;
+        return n ? "⚠ Зөрүүтэй " + n : "⚠ Зөрүүтэй";
+      })(),
+      clProblemStyle: "font-size:11.5px;font-weight:700;padding:7px 12px;border-radius:9999px;cursor:pointer;font-family:inherit;white-space:nowrap;border:1px solid " + (s.clOnlyProblem ? "#B3261E;background:#B3261E;color:#FFFFFF" : "#F5C6C6;background:#FDECEC;color:#B3261E"),
       mergeNotice: s.mergeNotice || "",
       hasMergeNotice: !!s.mergeNotice,
       stockSortStyle: "font-size:12px;font-weight:700;padding:9px 14px;border-radius:9999px;cursor:pointer;font-family:inherit;white-space:nowrap;border:1px solid " + (s.adminSortStock ? "#1C1917;background:#1C1917;color:#FFFFFF" : "#E7E2DA;background:#FFFFFF;color:#57534E"),
